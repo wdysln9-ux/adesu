@@ -32,6 +32,8 @@ import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
 import id.adesu.anilist.data.Anime
 import id.adesu.anilist.data.AniListApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -48,6 +50,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleOAuth(intent)
+        getSharedPreferences("adesu", MODE_PRIVATE).getString("token", null)?.let(model::setToken)
         setContent {
             AniTheme {
                 Surface(Modifier.fillMaxSize(), color = Ink) {
@@ -99,6 +102,8 @@ class AppModel : ViewModel() {
         private set
     var viewer by mutableStateOf<JSONObject?>(null)
         private set
+    private var searchJob: Job? = null
+        private set
 
     init { loadHome() }
 
@@ -113,10 +118,26 @@ class AppModel : ViewModel() {
     fun setToken(value: String?) {
         token = value
         if (value != null) { loadProfile(); loadList() }
+        else { viewer = null; items = emptyList() }
     }
 
     fun loadHome() = runLoad { items = api.home() }
-    fun search(term: String) = runLoad { items = if (term.isBlank()) emptyList() else api.search(term) }
+    fun search(term: String) {
+        searchJob?.cancel()
+        if (term.isBlank()) {
+            items = emptyList()
+            loading = false
+            return
+        }
+        searchJob = viewModelScope.launch {
+            delay(350)
+            loading = true
+            error = null
+            runCatching { items = api.search(term) }
+                .onFailure { error = it.message ?: "Pencarian gagal." }
+            loading = false
+        }
+    }
     fun loadList() = runLoad { if (token != null) items = api.viewerList(token!!) else items = emptyList() }
     fun loadProfile() = runLoad { if (token != null) viewer = api.viewer(token!!) }
     fun open(anime: Anime) {
